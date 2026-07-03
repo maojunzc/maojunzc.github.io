@@ -1205,6 +1205,9 @@ body {
   .cover-inner { padding: 0 1.5rem; }
   #subtitle { font-size: 0.9rem; }
   .outer { padding: 0 1rem; }
+  .article { padding: 1rem 0; }
+  .article-title { font-size: 1.3rem; }
+  .page-title { font-size: 1.5rem; }
   .friends_ul { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 0.5rem; }
   .about-qr-row { flex-direction: column; align-items: center; gap: 1.5rem; }
   .about-qrcodes .qrcode-item img { height: 160px; max-width: 100%; }
