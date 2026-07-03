@@ -3,8 +3,9 @@
    现代 · 炫酷 · 干净 · 交互式
    ======================================== */
 
-/* ========== CSS Variables ========== */
+/* ========== Design Tokens ========== */
 :root {
+  /* Brand Colors */
   --primary: #6c5ce7;
   --primary-light: #a29bfe;
   --secondary: #fd79a8;
@@ -12,12 +13,41 @@
   --gradient-main: linear-gradient(135deg, #6c5ce7, #fd79a8, #00cec9);
   --gradient-warm: linear-gradient(135deg, #ff6b6b, #ffa94d, #feca57);
   --gradient-cool: linear-gradient(135deg, #6c5ce7, #a29bfe, #00cec9);
+
+  /* Glass Effects */
   --glass-bg: rgba(255, 255, 255, 0.08);
   --glass-border: rgba(255, 255, 255, 0.15);
   --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
+
+  /* Text */
   --text-primary: #f5f5f5;
   --text-secondary: rgba(255, 255, 255, 0.82);
+
+  /* Layout */
   --sidebar-width: 8rem;
+
+  /* 🔥 Shadow Tokens */
+  --shadow-xs: 0 1px 4px rgba(0, 0, 0, 0.12);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.15);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.18);
+  --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.22);
+  --shadow-xl: 0 12px 40px rgba(0, 0, 0, 0.25);
+  --shadow-glow: 0 0 20px rgba(108, 92, 231, 0.2);
+  --shadow-glow-lg: 0 0 40px rgba(108, 92, 231, 0.15);
+
+  /* 🔥 Radius Tokens */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-full: 50px;
+
+  /* 🔥 Transition Tokens */
+  --ease-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-fast: 0.2s var(--ease-out);
+  --transition-base: 0.3s var(--ease-out);
+  --transition-slow: 0.4s var(--ease-out);
 }
 
 /* 恢复主题原生字体大小
@@ -160,7 +190,7 @@ body {
 .logo img:hover {
   transform: scale(1.15) rotate(8deg);
   filter: grayscale(0);
-  box-shadow: 0 0 20px rgba(108, 92, 231, 0.4);
+  box-shadow: var(--shadow-glow);
 }
 
 .nav-item {
@@ -465,7 +495,7 @@ body {
   border-color: rgba(108, 92, 231, 0.3) !important;
   background: rgba(255, 255, 255, 0.05) !important;
   transform: translateY(-3px);
-  box-shadow: 0 8px 30px rgba(108, 92, 231, 0.1);
+  box-shadow: var(--shadow-md);
 }
 .notice i {
   color: var(--secondary) !important;
@@ -492,7 +522,7 @@ body {
 .ads li:hover {
   opacity: 1;
   transform: translateY(-4px);
-  box-shadow: 0 8px 25px rgba(108, 92, 231, 0.15);
+  box-shadow: var(--shadow-sm);
 }
 .ads li img {
   border-radius: 12px;
@@ -515,18 +545,25 @@ body {
 /* ========== Article Card ========== */
 .article {
   background: rgba(255, 255, 255, 0.03) !important;
-  border-radius: 16px !important;
+  border-radius: var(--radius-lg) !important;
   border: 1px solid rgba(255, 255, 255, 0.06) !important;
   padding: 2rem;
-  margin-bottom: 2rem;
-  transition: all 0.4s ease;
+  margin-bottom: 1.5rem;
+  transition: var(--transition-base);
   backdrop-filter: blur(10px);
 }
 .article:hover {
-  transform: translateY(-4px);
+  transform: translateY(-3px);
   border-color: rgba(108, 92, 231, 0.2) !important;
-  box-shadow: 0 12px 40px rgba(108, 92, 231, 0.08);
+  box-shadow: var(--shadow-lg);
   background: rgba(255, 255, 255, 0.05) !important;
+}
+
+/* 文章卡片分隔线（非最后一张） */
+.articles .article:not(:last-child) {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 1.5rem;
+  padding-bottom: 1.5rem;
 }
 
 .article-title {
@@ -584,7 +621,7 @@ body {
   background: rgba(108, 92, 231, 0.2) !important;
   color: #fff !important;
   transform: translateY(-3px) !important;
-  box-shadow: 0 8px 25px rgba(108, 92, 231, 0.2);
+  box-shadow: var(--shadow-md);
   border-color: rgba(108, 92, 231, 0.3) !important;
 }
 
@@ -594,9 +631,9 @@ body {
   backdrop-filter: blur(30px) !important;
   -webkit-backdrop-filter: blur(30px) !important;
   border: 1px solid rgba(255, 255, 255, 0.08) !important;
-  border-radius: 24px !important;
+  border-radius: var(--radius-xl) !important;
   padding: 2.5rem !important;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5), 0 0 40px rgba(108, 92, 231, 0.08) !important;
+  box-shadow: var(--shadow-xl), var(--shadow-glow-lg) !important;
 }
 #reward .close {
   color: var(--text-secondary);
@@ -1132,8 +1169,12 @@ body {
     transform: scale(0.9);
   }
   #subtitle { font-size: 1.2rem; letter-spacing: 1px; }
-  .article { padding: 1.5rem 0; }
+  .article { padding: 1.2rem 0; }
   .article-title { font-size: 1.4rem; word-break: break-word; }
+  .articles .article:not(:last-child) {
+    margin-bottom: 1rem;
+    padding-bottom: 1rem;
+  }
   .article:active {
     transform: scale(0.99);
   }
