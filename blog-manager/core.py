@@ -12,6 +12,7 @@ import re
 import base64
 import urllib.request
 import urllib.error
+import urllib.parse
 import collections
 import subprocess
 import webbrowser
@@ -115,12 +116,12 @@ def get_git_status(repo_path):
         try:
             repo = Repo(repo_path)
             commits = sum(1 for _ in repo.iter_commits())
+            current_branch = repo.active_branch.name
             unpushed = 0
             try:
-                unpushed = sum(1 for _ in repo.iter_commits(f"HEAD..origin/{branch}"))
+                unpushed = sum(1 for _ in repo.iter_commits(f"origin/{current_branch}..HEAD"))
             except Exception:
                 pass
-            current_branch = repo.active_branch.name
             untracked = len(repo.untracked_files)
             return {
                 "valid": True,
@@ -135,10 +136,10 @@ def get_git_status(repo_path):
     # 降级：命令行
     r = run_git(["git", "rev-list", "--count", "HEAD"], repo_path)
     commits = r.stdout.strip() if r.stdout.strip() else "0"
-    r2 = run_git(["git", "rev-list", "--count", f"HEAD..origin/{branch}"], repo_path)
-    unpushed = r2.stdout.strip() if r2.stdout.strip() else "0"
     r3 = run_git(["git", "branch", "--show-current"], repo_path)
     current_branch = r3.stdout.strip() or branch
+    r2 = run_git(["git", "rev-list", "--count", f"origin/{current_branch}..HEAD"], repo_path)
+    unpushed = r2.stdout.strip() if r2.returncode == 0 and r2.stdout.strip() else "0"
     r4 = run_git(["git", "status", "--short"], repo_path)
     untracked = sum(1 for line in r4.stdout.split("\n") if line.startswith("??")) if r4.stdout else 0
     return {
@@ -149,12 +150,14 @@ def get_git_status(repo_path):
         "branch": current_branch,
     }
 
-def git_add_commit_push(repo_path, message, branch="main", remote_url="", git_token=""):
+def git_add_commit_push(repo_path, message, branch="main", remote_url="", git_token="",
+                        git_name="", git_email=""):
     """
     统一的 Git add → commit → push 操作。
     优先使用 GitPython，降级到命令行。
 
-    如果提供了 git_token，会自动注入到 remote_url 中用于认证。
+    如果提供了 git_token，会自动注入到 remote_url 中用于认证（推送完成后会恢复原始 URL，
+    避免 Token 被写入 .git/config）。
     返回 (success, message_list)
     """
     log = []
@@ -168,16 +171,21 @@ def git_add_commit_push(repo_path, message, branch="main", remote_url="", git_to
         log.append("🔑 已注入 Git 认证凭据")
 
     if HAS_GITPYTHON:
+        origin = None
+        original_url = None
         try:
             repo = Repo(repo_path)
             # 配置身份（如果未设置）
-            if not repo.config_reader().get_value("user", "name", None):
-                repo.config_writer().set_value("user", "name", "Blog Manager").release()
-            if not repo.config_reader().get_value("user", "email", None):
-                repo.config_writer().set_value("user", "email", "blog@manager.local").release()
+            reader = repo.config_reader()
+            if not reader.get_value("user", "name", None):
+                repo.config_writer().set_value(
+                    "user", "name", git_name or "Blog Manager").release()
+            if not reader.get_value("user", "email", None):
+                repo.config_writer().set_value(
+                    "user", "email", git_email or "blog@manager.local").release()
 
-            # add
-            repo.index.add("*")
+            # add（-A 同时暂存删除与重命名，并遵守 .gitignore）
+            repo.git.add(A=True)
             log.append("✅ Git add 完成")
 
             # commit
@@ -186,7 +194,6 @@ def git_add_commit_push(repo_path, message, branch="main", remote_url="", git_to
                 log.append(f"✅ 已提交: {message}")
             else:
                 log.append("ℹ️ 无变更需提交")
-                return True, log
 
             # push（使用带 Token 的 URL）
             if auth_remote_url:
@@ -195,9 +202,11 @@ def git_add_commit_push(repo_path, message, branch="main", remote_url="", git_to
                     if "origin" in [r.name for r in repo.remotes]:
                         origin = repo.remotes.origin
                         if origin.url != auth_remote_url:
+                            original_url = origin.url
                             origin.set_url(auth_remote_url)
                     else:
-                        repo.create_remote("origin", auth_remote_url)
+                        origin = repo.create_remote("origin", auth_remote_url)
+                        original_url = remote_url
 
                     origin.push(refspec=f"{branch}:{branch}")
                     log.append("✅ 已推送到远程")
@@ -219,6 +228,13 @@ def git_add_commit_push(repo_path, message, branch="main", remote_url="", git_to
             return False, [f"❌ Git 操作失败: {str(e)[:200]}"]
         except Exception as e:
             return False, [f"❌ 意外错误: {str(e)[:200]}"]
+        finally:
+            # 恢复不带 Token 的原始地址，避免凭据落盘到 .git/config
+            if origin is not None and original_url:
+                try:
+                    origin.set_url(original_url)
+                except Exception:
+                    pass
 
     # 降级：命令行
     run_git(["git", "add", "-A"], repo_path)
@@ -392,7 +408,7 @@ def upload_to_imgbb(image_path, config):
         return False, "未配置 ImgBB API Key"
     with open(image_path, "rb") as f:
         img_b64 = base64.b64encode(f.read()).decode("utf-8")
-    data = f"key={api_key}&image={img_b64}".encode("utf-8")
+    data = urllib.parse.urlencode({"key": api_key, "image": img_b64}).encode("utf-8")
     req = urllib.request.Request("https://api.imgbb.com/1/upload", data=data, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
@@ -439,6 +455,25 @@ def upload_to_smms(image_path, config):
     except Exception as e:
         return False, f"SM.MS 上传失败: {str(e)[:200]}"
 
+def upload_to_local(image_path, config):
+    """本地模式：复制图片到仓库的 images/posts 目录，返回站点内路径"""
+    repo_path = config.get("repo_path", "")
+    if not repo_path or not os.path.isdir(repo_path):
+        return False, "本地模式需要先在设置中配置有效的仓库路径"
+    rel_dir = config.get("github_image_path") or "images/posts"
+    rel_dir = rel_dir.strip("/") or "images/posts"
+    target_dir = os.path.join(repo_path, *rel_dir.split("/"))
+    try:
+        os.makedirs(target_dir, exist_ok=True)
+        file_name = os.path.basename(image_path)
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        target_name = f"{ts}_{file_name}"
+        shutil.copy2(image_path, os.path.join(target_dir, target_name))
+        return True, f"/{rel_dir}/{target_name}"
+    except Exception as e:
+        return False, f"本地复制失败: {str(e)[:200]}"
+
+
 def upload_image(image_path, config, progress_callback=None):
     """统一图片上传入口"""
     config = config or load_config()
@@ -456,6 +491,8 @@ def upload_image(image_path, config, progress_callback=None):
         return upload_to_imgbb(image_path, config)
     elif host == "smms":
         return upload_to_smms(image_path, config)
+    elif host == "local":
+        return upload_to_local(image_path, config)
     else:
         return False, f"未知图床类型: {host}"
 
@@ -471,7 +508,7 @@ def process_markdown_images(content, file_dir, post_asset_dir, config, progress_
     upload_log = []
 
     def replace_img(m):
-        alt_text = m.group(1)[2:-1]
+        alt_text = m.group(1)[2:-2]
         img_path = m.group(2)
         if img_path.startswith("http://") or img_path.startswith("https://"):
             return m.group(0)
@@ -535,23 +572,32 @@ def publish_article(file_path, repo_path, remote_url, branch, git_name, git_emai
         fm_text = generate_front_matter(title, tags, categories)
         body = raw_content.lstrip("\n")
 
-    full_doc = fm_text.rstrip("---").rstrip() + "\n---\n\n" + body
+    fm_head = fm_text[:-3].rstrip() if fm_text.endswith("---") else fm_text.rstrip()
+    full_doc = fm_head + "\n---\n\n" + body.lstrip("\n")
     processed_content, upload_log = process_markdown_images(
         full_doc, os.path.dirname(file_path), post_asset_dir, config
     )
 
     dest = os.path.join(posts_dir, os.path.basename(file_path))
 
+    write_needed = True
     if os.path.exists(dest):
         with open(dest, "r", encoding="utf-8") as f:
             existing = f.read()
         if existing == processed_content:
-            upload_log.append("ℹ️ 内容未变更，跳过发布")
-            return True, "内容未变更，跳过发布", upload_log, dest
-        upload_log.append(f"⚠️ 目标文件已存在，内容已覆盖")
+            upload_log.append("ℹ️ 内容未变更，跳过写入")
+            write_needed = False
+        else:
+            upload_log.append(f"⚠️ 目标文件已存在，内容已覆盖")
 
-    with open(dest, "w", encoding="utf-8") as f:
-        f.write(processed_content)
+    if write_needed:
+        with open(dest, "w", encoding="utf-8") as f:
+            f.write(processed_content)
+
+    # 自动推送关闭时只提交本地，不推送
+    if not config.get("enable_auto_push", True):
+        remote_url = ""
+        upload_log.append("ℹ️ 自动推送已关闭，仅做本地提交")
 
     # Git 操作（内置，无需外部Git）
     commit_msg = f"Post: {post_name}"
@@ -561,11 +607,16 @@ def publish_article(file_path, repo_path, remote_url, branch, git_name, git_emai
         branch=branch,
         remote_url=remote_url,
         git_token=config.get("git_token", ""),
+        git_name=git_name,
+        git_email=git_email,
     )
     upload_log.extend(git_log)
 
     if not git_ok:
         return False, "Git 操作失败", upload_log, dest
+
+    if not write_needed:
+        return True, "内容未变更，跳过发布", upload_log, dest
 
     return True, dest, upload_log, dest
 
@@ -605,7 +656,7 @@ def delete_article(article, repo_path):
             git_token=config.get("git_token", ""),
         )
         if not git_ok:
-            return True, f"文件已删除但 Git 操作失败", upload_log_msg
+            return True, f"{upload_log_msg}，但 Git 操作失败"
         upload_log_msg += f" (已同步)"
 
     return deleted, upload_log_msg

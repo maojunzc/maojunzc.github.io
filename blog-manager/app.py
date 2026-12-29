@@ -541,13 +541,19 @@ class BlogManagerApp:
         return btn
 
     def log(self, msg):
-        """线程安全日志"""
+        """线程安全日志（后台线程调用时转回主线程执行）"""
+        if threading.current_thread() is not threading.main_thread():
+            self.root.after(0, self.log, msg)
+            return
         with self._log_lock:
             ts = datetime.now().strftime("%H:%M:%S")
             self.log_text.insert("end", f"[{ts}] {msg}\n")
             self.log_text.see("end")
 
     def set_status(self, msg):
+        if threading.current_thread() is not threading.main_thread():
+            self.root.after(0, self.set_status, msg)
+            return
         self.status_var.set(msg)
         self.root.update_idletasks()
 
@@ -702,7 +708,14 @@ class BlogManagerApp:
             messagebox.showerror("错误", "文件不存在")
             return
 
-        os.startfile(file_path)
+        try:
+            if sys.platform == "win32":
+                os.startfile(file_path)
+            else:
+                webbrowser.open("file://" + file_path)
+        except OSError as e:
+            messagebox.showerror("错误", f"无法打开文件: {e}")
+            return
         self.log(f"✏️ 打开文章: {file_name}")
 
     def import_article(self):
@@ -827,43 +840,36 @@ class BlogManagerApp:
                     git_name=self.config.get("git_name", ""),
                     git_email=self.config.get("git_email", ""),
                 )
-
-                if success:
-                    self.log(f"✅ 发布成功!")
-                    for ul in upload_log:
-                        self.log(f"   {ul}")
-                    self.set_status("发布成功")
-
-                    # 自动推送
-                    if self.config.get("enable_auto_push", True):
-                        self._auto_push(repo)
-
-                    self.refresh_articles()
-                    webbrowser.open("https://maojunzc.github.io")
-                else:
-                    self.log(f"❌ 发布失败: {result}")
-                    self.set_status("发布失败")
             except Exception as e:
-                self.log(f"❌ 发布异常: {str(e)}")
-                self.set_status("发布失败")
-            finally:
-                self.root.after(0, lambda: self._finish_publish())
+                self.root.after(0, self._on_publish_done, False, f"发布异常: {str(e)}", [])
+                return
+            self.root.after(0, self._on_publish_done, success, result, upload_log)
 
         threading.Thread(target=do_publish, daemon=True).start()
+
+    def _on_publish_done(self, success, result, upload_log):
+        """发布结束后的 UI 更新（在主线程执行）"""
+        try:
+            if success:
+                self.log("✅ 发布成功!")
+                for ul in upload_log:
+                    self.log(f"   {ul}")
+                self.set_status("发布成功")
+                self.refresh_articles()
+                webbrowser.open("https://maojunzc.github.io")
+            else:
+                self.log(f"❌ 发布失败: {result}")
+                for ul in upload_log:
+                    self.log(f"   {ul}")
+                self.set_status("发布失败")
+        finally:
+            self._finish_publish()
 
     def _finish_publish(self):
         self._publishing = False
         self.pub_btn.config(state="normal")
         self.progress.stop()
         self.progress.grid_remove()
-
-    def _auto_push(self, repo):
-        """自动 push"""
-        r = run_git(["git", "push", "origin", self.config.get("branch", "main")], repo)
-        if r.returncode == 0:
-            self.log("📤 已推送到远程")
-        else:
-            self.log(f"⚠️ 推送失败: {r.stderr[:100]}")
 
     # ==================== 运维 ====================
 
@@ -1046,6 +1052,8 @@ class BlogManagerApp:
         nb = ttk.Notebook(win)
         nb.pack(fill="both", expand=True, padx=10, pady=10)
 
+        self._popup_setting_vars = {}
+
         # 基础设置页
         basic = Frame(nb, bg=BG_CARD)
         nb.add(basic, text="  基础  ")
@@ -1079,7 +1087,7 @@ class BlogManagerApp:
             ("默认分类:", "default_categories", False, ""),
         ]
 
-        self._setting_vars = {}
+        vars_map = self._popup_setting_vars
         for i, (label, key, wide, _) in enumerate(fields):
             row_s = Frame(parent, bg=BG_CARD)
             row_s.grid(row=i, column=0, columnspan=3, sticky="ew", padx=15, pady=4)
@@ -1092,7 +1100,7 @@ class BlogManagerApp:
             Entry(row_s, textvariable=var, bg=BG_INPUT, fg=TEXT_COLOR,
                   insertbackground="white", relief="flat", width=w,
                   font=("Consolas", 9)).grid(row=0, column=1, sticky="ew", padx=5)
-            self._setting_vars[key] = var
+            vars_map[key] = var
 
     def _build_image_host_settings(self, parent):
         """图床设置页"""
@@ -1123,6 +1131,7 @@ class BlogManagerApp:
             ("图片仓库:", "github_image_repo"),
             ("图片路径:", "github_image_path"),
         ]
+        vars_map = self._popup_setting_vars
         for i, (label, key) in enumerate(gh_fields):
             Label(gh_frame, text=label, bg=BG_CARD, fg=TEXT_COLOR,
                   font=("Segoe UI", 9), width=14, anchor="w"
@@ -1132,9 +1141,7 @@ class BlogManagerApp:
                   insertbackground="white", relief="flat", width=45,
                   font=("Consolas", 9)).grid(row=i, column=1, sticky="ew",
                                              padx=5, pady=2)
-            if not hasattr(self, '_setting_vars'):
-                self._setting_vars = {}
-            self._setting_vars[key] = var
+            vars_map[key] = var
 
         # 第三方图床
         third_frame = Frame(parent, bg=BG_CARD)
@@ -1155,7 +1162,7 @@ class BlogManagerApp:
                   insertbackground="white", relief="flat", width=45,
                   font=("Consolas", 9)).grid(row=i, column=1, sticky="ew",
                                              padx=5, pady=2)
-            self._setting_vars[key] = var
+            vars_map[key] = var
 
         # 预览端口
         row_p = Frame(parent, bg=BG_CARD)
@@ -1166,7 +1173,7 @@ class BlogManagerApp:
         Entry(row_p, textvariable=var, bg=BG_INPUT, fg=TEXT_COLOR,
               insertbackground="white", relief="flat", width=10,
               font=("Consolas", 9)).pack(side="left", padx=5)
-        self._setting_vars["preview_port"] = var
+        vars_map["preview_port"] = var
 
     def _build_advanced_settings(self, parent):
         """高级设置页"""
@@ -1229,7 +1236,7 @@ class BlogManagerApp:
         _sensitive_keys = {"github_token", "imgbb_api_key", "smms_api_key", "git_token"}
 
         # 基础设置
-        for key, var in self._setting_vars.items():
+        for key, var in getattr(self, "_popup_setting_vars", {}).items():
             val = var.get()
             if key in _sensitive_keys and val in ("", "***"):
                 continue  # 保持原值不变
